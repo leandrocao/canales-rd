@@ -5,11 +5,13 @@ import android.app.Activity
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -262,7 +264,15 @@ class MainActivity : Activity() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 // Bloquea enlaces tipo "abrir en la app" (intent://, market://...).
                 val scheme = request.url.scheme ?: return true
-                return scheme != "http" && scheme != "https"
+                if (scheme != "http" && scheme != "https") return true
+                // Si algo intenta sacar la página principal a otra web (un anuncio), no se deja.
+                if (request.isForMainFrame) {
+                    val ch = currentChannel() ?: return false
+                    val allowedHost = Uri.parse(currentSource(ch).url).host ?: return false
+                    val host = request.url.host ?: return true
+                    return !sameSite(host, allowedHost)
+                }
+                return false
             }
         }
 
@@ -288,12 +298,22 @@ class MainActivity : Activity() {
     }
 
     private var autoplayTries = 0
+    private var tappedForAutoplay = false
     private val autoplayRunnable = object : Runnable {
         override fun run() {
             if (!isWebActive()) return
-            webView.evaluateJavascript(AUTOPLAY_JS, null)
-            autoplayTries++
-            if (autoplayTries < AUTOPLAY_MAX_TRIES) handler.postDelayed(this, AUTOPLAY_INTERVAL_MS)
+            webView.evaluateJavascript(AUTOPLAY_JS) { result ->
+                if (!isWebActive()) return@evaluateJavascript
+                val state = result?.trim('"') ?: "none"
+                if (state == "playing") return@evaluateJavascript   // ya está en marcha: no tocar nada
+                // Si no llegamos al vídeo por dentro (reproductor de otra web), un toque real en el centro.
+                if (state == "none" && !tappedForAutoplay && autoplayTries >= TAP_AFTER_TRIES) {
+                    tappedForAutoplay = true
+                    tapCenter()
+                }
+                autoplayTries++
+                if (autoplayTries < AUTOPLAY_MAX_TRIES) handler.postDelayed(this, AUTOPLAY_INTERVAL_MS)
+            }
         }
     }
 
@@ -301,7 +321,28 @@ class MainActivity : Activity() {
     private fun startAutoplayAttempts() {
         handler.removeCallbacks(autoplayRunnable)
         autoplayTries = 0
-        handler.post(autoplayRunnable)
+        tappedForAutoplay = false
+        handler.postDelayed(autoplayRunnable, AUTOPLAY_INTERVAL_MS)
+    }
+
+    /** Simula un toque en el centro del reproductor web, como un dedo en una pantalla táctil. */
+    private fun tapCenter() {
+        if (webView.width == 0 || webView.height == 0) return
+        val x = webView.width / 2f
+        val y = webView.height / 2f
+        val t = SystemClock.uptimeMillis()
+        val down = MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, y, 0)
+        val up = MotionEvent.obtain(t, t + 60, MotionEvent.ACTION_UP, x, y, 0)
+        webView.dispatchTouchEvent(down)
+        webView.dispatchTouchEvent(up)
+        down.recycle()
+        up.recycle()
+    }
+
+    /** telemicro.com.do y live2.telemicro.com.do cuentan como el mismo sitio. */
+    private fun sameSite(a: String, b: String): Boolean {
+        fun base(h: String) = h.removePrefix("www.").split('.').takeLast(3).joinToString(".")
+        return a == b || base(a) == base(b) || a.endsWith("." + b.removePrefix("www.")) || b.endsWith("." + a.removePrefix("www."))
     }
 
     private fun isWebActive(): Boolean {
@@ -520,7 +561,12 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_INFO -> {
                 currentChannel()?.let { showBanner(it, autoHide = true) }
-                if (isWebActive()) webView.evaluateJavascript(AUTOPLAY_JS, null)
+                // En canales web, OK da al play solo si el vídeo no está ya reproduciéndose.
+                if (isWebActive()) {
+                    webView.evaluateJavascript(AUTOPLAY_JS) { result ->
+                        if (result?.trim('"') != "playing" && isWebActive()) tapCenter()
+                    }
+                }
             }
 
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
@@ -580,6 +626,7 @@ class MainActivity : Activity() {
         private const val NUMBER_ENTRY_MS = 2000L
         private const val AUTOPLAY_INTERVAL_MS = 1500L
         private const val AUTOPLAY_MAX_TRIES = 20
+        private const val TAP_AFTER_TRIES = 3
 
         private val HANDLED_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -597,13 +644,36 @@ class MainActivity : Activity() {
          */
         private const val AUTOPLAY_JS = """
             (function () {
-              var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
-              if (!vids.length) return;
+              var vids = [];
+              function collect(root, depth) {
+                if (!root || depth > 4) return;
+                try {
+                  var v = root.querySelectorAll('video');
+                  for (var i = 0; i < v.length; i++) vids.push(v[i]);
+                  var all = root.querySelectorAll('*');
+                  for (var j = 0; j < all.length; j++) { if (all[j].shadowRoot) collect(all[j].shadowRoot, depth + 1); }
+                  var fr = root.querySelectorAll('iframe');
+                  for (var k = 0; k < fr.length; k++) {
+                    try { var d = fr[k].contentDocument; if (d) collect(d, depth + 1); } catch (e) {}
+                  }
+                } catch (e) {}
+              }
+              collect(document, 0);
+              if (!vids.length) return 'none';
+              for (var i = 0; i < vids.length; i++) {
+                var x = vids[i];
+                if (!x.paused && x.readyState > 2) { if (x.muted) x.muted = false; return 'playing'; }
+              }
               vids.sort(function (a, b) { return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight); });
               var v = vids[0];
-              if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
-              if (v.muted) { v.muted = false; }
-              if (v.volume === 0) { v.volume = 1; }
+              var doc = v.ownerDocument || document;
+              var sel = ['.vjs-big-play-button', '.jw-icon-display', '.plyr__control--overlaid', '.fp-play',
+                         '[aria-label="Play"]', '[aria-label="Reproducir"]', 'button[class*="play" i]', '[class*="big-play" i]'];
+              for (var s = 0; s < sel.length; s++) {
+                try { var btn = doc.querySelector(sel[s]); if (btn) { btn.click(); break; } } catch (e) {}
+              }
+              try { v.muted = false; var p = v.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+              return 'paused';
             })();
         """
 
@@ -619,7 +689,8 @@ class MainActivity : Activity() {
                 return best;
               }
               function fit() {
-                var el = biggest(document.querySelectorAll('video')) || biggest(document.querySelectorAll('iframe'));
+                var players = document.querySelectorAll('iframe[src*="dailymotion"], iframe[src*="youtube"], iframe[src*="player"], iframe[src*="players"]');
+                var el = biggest(players) || biggest(document.querySelectorAll('video')) || biggest(document.querySelectorAll('iframe'));
                 if (!el) return;
                 document.documentElement.style.background = '#000';
                 if (document.body) { document.body.style.background = '#000'; document.body.style.overflow = 'hidden'; }
