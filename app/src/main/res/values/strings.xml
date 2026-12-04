@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Canales RD</string>
+    <string name="guide_title">Canales</string>
+    <string name="guide_hint">▲▼ elegir · OK ver · ATRÁS cerrar</string>
+    <string name="key_diag">Diagnóstico del mando</string>
+    <string name="error_channel">Este canal no está disponible ahora mismo.\nCambia de canal con ▲ ▼</string>
+    <string name="error_no_channels">No hay canales configurados</string>
+    <string name="back_again">Pulsa ATRÁS otra vez para salir</string>
+</resources>

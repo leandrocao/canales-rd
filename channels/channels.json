@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "channels": [
+    {
+      "number": 4,
+      "name": "RTVD",
+      "logo": "https://rtvd.gob.do/wp-content/uploads/2022/07/favicon-300x300.webp",
+      "type": "hls",
+      "url": "https://cdn.protvradiostream.com/canal4rd-1/ngrp:canal4rd-1_all/playlist.m3u8",
+      "enabled": true,
+      "fallback": { "type": "web", "url": "https://rtvd.gob.do/" }
+    },
+    {
+      "number": 5,
+      "name": "Telemicro",
+      "logo": "https://telemicro.com.do/wp-content/uploads/2022/03/LOGOS-Telemicro.png",
+      "type": "hls",
+      "url": "https://live2.telemicro.com.do/abr/live/ref-a-live-telemicrocast-1080p/playlist_dvr.m3u8",
+      "enabled": true,
+      "fallback": { "type": "web", "url": "https://telemicro.com.do/players/5tv/index.php" }
+    },
+    {
+      "number": 7,
+      "name": "Antena 7",
+      "logo": "https://alba-do-antena7.cdn.mediatiquepress.com/wp-content/uploads/2023/08/cropped-antena-7-270x270.png",
+      "type": "hls",
+      "url": "https://ddycmnicl95kp.cloudfront.net/live/1odfmwd056bc/master.m3u8",
+      "enabled": true,
+      "fallback": { "type": "web", "url": "https://www.antena7.com.do/envivo-canal-7/" }
+    },
+    {
+      "number": 9,
+      "name": "Color Visión",
+      "logo": "https://colorvision.com.do/wp-content/uploads/logo.png",
+      "type": "dailymotion",
+      "url": "https://geo.dailymotion.com/player/x12s8a.html?video=x7gy059&autoplay=1",
+      "enabled": true
+    },
+    {
+      "number": 10,
+      "name": "Teleantillas",
+      "logo": "",
+      "type": "dailymotion",
+      "url": "https://geo.dailymotion.com/player.html?video=x8mwmvs&autoplay=1",
+      "enabled": true
+    },
+    {
+      "number": 11,
+      "name": "Telesistema",
+      "logo": "",
+      "type": "dailymotion",
+      "url": "https://geo.dailymotion.com/player.html?video=x80ac48&autoplay=1",
+      "enabled": true
+    },
+    {
+      "number": 13,
+      "name": "Telecentro",
+      "logo": "",
+      "type": "hls",
+      "url": "https://live2.telemicro.com.do/abr/live/ref-a-live-telecentrocast-1080p/playlist_dvr.m3u8",
+      "enabled": true,
+      "fallback": { "type": "web", "url": "https://telemicro.com.do/telecentro-en-vivo/" }
+    },
+    {
+      "number": 15,
+      "name": "Digital 15",
+      "logo": "",
+      "type": "hls",
+      "url": "https://live2.telemicro.com.do/abr/live/ref-a-live-digital15cast-1080p/playlist_dvr.m3u8",
+      "enabled": true,
+      "fallback": { "type": "web", "url": "https://telemicro.com.do/digital-15-en-vivo/" }
+    },
+    {
+      "number": 25,
+      "name": "Luna TV",
+      "logo": "https://lunatv.do/logo.png",
+      "type": "hls",
+      "url": "https://stream.lunatv.do/hls/prueba.m3u8",
+      "enabled": true
+    },
+    {
+      "number": 37,
+      "name": "CDN",
+      "logo": "https://storage.googleapis.com/mmc-cdn/mmc-cdn-logo.webp",
+      "type": "dailymotion",
+      "url": "https://geo.dailymotion.com/player/xtv3w.html?video=xb1ndqm&autoplay=1",
+      "enabled": true
+    },
+    {
+      "number": 38,
+      "name": "CDN Deportes",
+      "logo": "https://cdndeportes.com.do/wp-content/uploads/2026/02/CDN-Deportes-Logo-scaled-1-1024x125.png",
+      "type": "dailymotion",
+      "url": "https://geo.dailymotion.com/player/x1ln66.html?video=xar1qcu&autoplay=1",
+      "enabled": true
+    }
+  ]
+}
