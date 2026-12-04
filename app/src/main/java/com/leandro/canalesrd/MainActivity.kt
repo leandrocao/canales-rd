@@ -182,7 +182,9 @@ class MainActivity : Activity() {
                     player?.prepare()
                     return
                 }
-                if (isNativeActive()) handleFailure()
+                if (!isNativeActive()) return
+                val httpError = error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                handleFailure(skipRetries = httpError)
             }
         })
         playerView.player = p
@@ -243,6 +245,7 @@ class MainActivity : Activity() {
                 val ch = currentChannel() ?: return
                 val src = currentSource(ch)
                 if (src.type == "web") view.evaluateJavascript(FIT_VIDEO_JS, null)
+                startAutoplayAttempts()
                 loading.visibility = View.GONE
                 // En los canales web el banner se queda más rato (puede haber un anuncio antes).
                 scheduleBannerHide(BANNER_WEB_MS)
@@ -282,6 +285,23 @@ class MainActivity : Activity() {
                 exitWebFullscreen()
             }
         }
+    }
+
+    private var autoplayTries = 0
+    private val autoplayRunnable = object : Runnable {
+        override fun run() {
+            if (!isWebActive()) return
+            webView.evaluateJavascript(AUTOPLAY_JS, null)
+            autoplayTries++
+            if (autoplayTries < AUTOPLAY_MAX_TRIES) handler.postDelayed(this, AUTOPLAY_INTERVAL_MS)
+        }
+    }
+
+    /** Intenta arrancar el vídeo durante un rato (el reproductor puede tardar en estar listo). */
+    private fun startAutoplayAttempts() {
+        handler.removeCallbacks(autoplayRunnable)
+        autoplayTries = 0
+        handler.post(autoplayRunnable)
     }
 
     private fun isWebActive(): Boolean {
@@ -326,6 +346,7 @@ class MainActivity : Activity() {
         if (usingFallback && ch.fallback != null) ch.fallback else ch.primary
 
     private fun playCurrent(keepFallback: Boolean) {
+        handler.removeCallbacks(autoplayRunnable)
         handler.removeCallbacks(retryRunnable)
         handler.removeCallbacks(playRunnable)
         val ch = currentChannel()
@@ -350,10 +371,10 @@ class MainActivity : Activity() {
     }
 
     /** Reintenta, pasa al plan B y, si nada funciona, muestra el aviso y reintenta más tarde. */
-    private fun handleFailure() {
+    private fun handleFailure(skipRetries: Boolean = false) {
         val ch = currentChannel() ?: return
         handler.removeCallbacks(retryRunnable)
-        if (retryCount < MAX_RETRIES) {
+        if (!skipRetries && retryCount < MAX_RETRIES) {
             retryCount++
             handler.postDelayed(retryRunnable, RETRY_MS)
             return
@@ -497,8 +518,10 @@ class MainActivity : Activity() {
                 changeChannel(-1)
 
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
-            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_INFO ->
+            KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_INFO -> {
                 currentChannel()?.let { showBanner(it, autoHide = true) }
+                if (isWebActive()) webView.evaluateJavascript(AUTOPLAY_JS, null)
+            }
 
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU ->
@@ -555,6 +578,8 @@ class MainActivity : Activity() {
         private const val MAX_RETRIES = 2
         private const val BACK_EXIT_MS = 2500L
         private const val NUMBER_ENTRY_MS = 2000L
+        private const val AUTOPLAY_INTERVAL_MS = 1500L
+        private const val AUTOPLAY_MAX_TRIES = 20
 
         private val HANDLED_KEYS = setOf(
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
@@ -566,11 +591,35 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_BACK
         )
 
-        /** Para páginas web completas (plan B): estira el vídeo a toda la pantalla. */
+        /**
+         * Arranca el vídeo principal si está en pausa y le quita el silencio.
+         * No toca anuncios: solo llama a play() sobre el vídeo más grande de la página.
+         */
+        private const val AUTOPLAY_JS = """
+            (function () {
+              var vids = Array.prototype.slice.call(document.querySelectorAll('video'));
+              if (!vids.length) return;
+              vids.sort(function (a, b) { return (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight); });
+              var v = vids[0];
+              if (v.paused) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+              if (v.muted) { v.muted = false; }
+              if (v.volume === 0) { v.volume = 1; }
+            })();
+        """
+
+        /** Para páginas web: estira el vídeo (o el reproductor más grande) a toda la pantalla. */
         private const val FIT_VIDEO_JS = """
             (function () {
+              function biggest(list) {
+                var best = null, area = 0;
+                for (var i = 0; i < list.length; i++) {
+                  var r = list[i].getBoundingClientRect(), a = r.width * r.height;
+                  if (a > area) { area = a; best = list[i]; }
+                }
+                return best;
+              }
               function fit() {
-                var el = document.querySelector('video') || document.querySelector('iframe');
+                var el = biggest(document.querySelectorAll('video')) || biggest(document.querySelectorAll('iframe'));
                 if (!el) return;
                 document.documentElement.style.background = '#000';
                 if (document.body) { document.body.style.background = '#000'; document.body.style.overflow = 'hidden'; }
